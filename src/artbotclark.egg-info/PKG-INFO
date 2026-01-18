@@ -1,0 +1,27 @@
+Metadata-Version: 2.4
+Name: artbotclark
+Version: 0.1.0
+Summary: All of Seth's Art Bot Needs
+Author-email: Jacob Lizewski <jacoblizewski@gmail.com>
+License: MIT
+Requires-Python: >=3.13
+Description-Content-Type: text/markdown
+Requires-Dist: openai>=1.0.0
+Requires-Dist: cryptography>=0.0.14
+Requires-Dist: PyQt5
+Provides-Extra: dev
+Requires-Dist: pytest>=8.0.0; extra == "dev"
+Requires-Dist: ruff>=0.6.0; extra == "dev"
+
+# ArtBotClark
+Art bots for Clark
+
+## Dev Setup
+
+```cmdline
+py -m venv .venv
+.venv/Scripts/activate   # Windows: .venv\Scripts\activate
+
+pip install uv
+py -m uv pip install -e ".[dev]"
+```

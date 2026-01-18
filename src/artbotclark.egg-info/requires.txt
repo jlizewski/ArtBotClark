@@ -1,0 +1,7 @@
+openai>=1.0.0
+cryptography>=0.0.14
+PyQt5
+
+[dev]
+pytest>=8.0.0
+ruff>=0.6.0
