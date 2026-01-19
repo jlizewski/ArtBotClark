@@ -9,6 +9,7 @@ Description-Content-Type: text/markdown
 Requires-Dist: openai>=1.0.0
 Requires-Dist: cryptography>=0.0.14
 Requires-Dist: PyQt5
+Requires-Dist: PyInstaller
 Provides-Extra: dev
 Requires-Dist: pytest>=8.0.0; extra == "dev"
 Requires-Dist: ruff>=0.6.0; extra == "dev"

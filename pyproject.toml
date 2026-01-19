@@ -17,6 +17,7 @@ dependencies = [
   "openai>=1.0.0",
   "cryptography>=0.0.14",
   "PyQt5",
+  "PyInstaller",
 ]
 
 [project.optional-dependencies]
@@ -31,3 +32,14 @@ target-version = "py313"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+hiddenimports = [
+    'artbotclark.utils',
+    'artbotclark.utils.app_data_utils',
+    'artbotclark.utils.key_encryption',
+    'artbotclark.dialogs',
+    'artbotclark.dialogs.clickable_image_label',
+    'artbotclark.dialogs.image_viewer_dialog',
+    'artbotclark.dialogs.select_profile_dialog',
+    'artbotclark.dialogs.pin_dialog',
+    'artbotclark.dialogs.add_profile_dialog',
+]

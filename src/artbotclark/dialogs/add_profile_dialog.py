@@ -1,7 +1,7 @@
 from PyQt5.QtWidgets import QDialog, QLabel, QLineEdit, QPushButton, QVBoxLayout, QMessageBox
 
-from utils.app_data_utils import save_app_data
-from utils.key_encryption import encrypt_key_pin
+from artbotclark.utils.app_data_utils import save_app_data
+from artbotclark.utils.key_encryption import encrypt_key_pin
 
 from .pin_dialog import PinDialog
 

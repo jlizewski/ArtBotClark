@@ -1,4 +1,3 @@
-
 from PyQt5.QtWidgets import QApplication, QMainWindow, QAction, QPushButton, QVBoxLayout, QWidget, QDialog, QLabel, QTextEdit, QComboBox, QFileDialog, QSpinBox, QHBoxLayout, QScrollArea, QLineEdit, QGroupBox, QSizePolicy
 from PyQt5.QtGui import QPixmap
 from PyQt5.QtCore import Qt
@@ -8,14 +7,14 @@ import os
 
 from openai import OpenAI, BadRequestError, OpenAIError
 
-from utils.app_data_utils import save_app_data, load_app_data, get_user_data_dir
-from utils.key_encryption import encrypt_key_pin, decrypt_key_pin
+from artbotclark.utils.app_data_utils import save_app_data, load_app_data, get_user_data_dir
+from artbotclark.utils.key_encryption import encrypt_key_pin, decrypt_key_pin
 
-from dialogs.select_profile_dialog import SelectProfileDialog
-from dialogs.pin_dialog import PinDialog
-from dialogs.add_profile_dialog import AddProfileDialog
-from dialogs.clickable_image_label import ClickableImageLabel
-from dialogs.image_viewer_dialog import ImageViewerDialog
+from artbotclark.dialogs.select_profile_dialog import SelectProfileDialog
+from artbotclark.dialogs.pin_dialog import PinDialog
+from artbotclark.dialogs.add_profile_dialog import AddProfileDialog
+from artbotclark.dialogs.clickable_image_label import ClickableImageLabel
+from artbotclark.dialogs.image_viewer_dialog import ImageViewerDialog
 
 
 class MainWindow(QMainWindow):
@@ -279,8 +278,15 @@ class MainWindow(QMainWindow):
         return True
 
     def load_default_image(self):
-        # Load banana_clark_square.png as the default image
-        default_image_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), '..', 'resources', 'banana_clark_square.png')
+        # Handle both development and bundled scenarios
+        if getattr(sys, 'frozen', False):
+            # Running as bundled executable
+            base_path = sys._MEIPASS
+        else:
+            # Running from source
+            base_path = os.path.dirname(os.path.dirname(__file__))
+    
+        default_image_path = os.path.join(base_path, 'resources', 'banana_clark_square.png')
         if os.path.exists(default_image_path):
             self.selected_image_path = default_image_path
             pixmap = QPixmap(default_image_path)
