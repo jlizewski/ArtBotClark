@@ -10,3 +10,9 @@ py -m venv .venv
 pip install uv
 py -m uv pip install -e ".[dev]"
 ```
+
+## Install
+
+```cmdline
+pyinstaller ArtBotClark.spec
+```
