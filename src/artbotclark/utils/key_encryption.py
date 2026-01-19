@@ -1,6 +1,7 @@
 from cryptography.fernet import Fernet
 from cryptography.fernet import InvalidToken
 import base64
+import hashlib
 
 def decrypt_key(encrypted_key: bytes, fernet_key: bytes) -> bytes:
     """
@@ -36,36 +37,40 @@ def encrypt_key(decrypted_key: bytes, fernet_key: bytes) -> bytes:
     encrypted_key = fernet.encrypt(decrypted_key)
     return encrypted_key
 
+def _pin_to_fernet_key(pin: str) -> bytes:
+    """Derive a Fernet key from the provided PIN."""
+    digest = hashlib.sha256(pin.encode('utf-8')).digest()
+    return base64.urlsafe_b64encode(digest)
+
+
 def encrypt_key_pin(key: str, pin: str) -> str:
     """
-    Encrypts the key string using the PIN string with XOR.
+    Encrypts the key string using Fernet where the PIN derives the Fernet key.
 
     Args:
         key (str): The key to encrypt.
-        pin (str): The PIN used for encryption.
+        pin (str): The PIN used to derive the Fernet key.
 
     Returns:
-        str: The encrypted key as base64 string.
+        str: The encrypted key as a Fernet token (base64 string).
     """
-    key_bytes = key.encode('utf-8')
-    pin_bytes = pin.encode('utf-8')
-    repeated_pin = (pin_bytes * (len(key_bytes) // len(pin_bytes) + 1))[:len(key_bytes)]
-    encrypted = bytes(a ^ b for a, b in zip(key_bytes, repeated_pin))
-    return base64.b64encode(encrypted).decode('utf-8')
+    fernet_key = _pin_to_fernet_key(pin)
+    fernet = Fernet(fernet_key)
+    token = fernet.encrypt(key.encode('utf-8'))
+    return token.decode('utf-8')
 
 def decrypt_key_pin(encrypted_b64: str, pin: str) -> str:
     """
-    Decrypts the encrypted key string using the PIN string.
+    Decrypts the encrypted key string using Fernet where the PIN derives the Fernet key.
 
     Args:
-        encrypted_b64 (str): The encrypted key as base64 string.
-        pin (str): The PIN used for decryption.
+        encrypted_b64 (str): The encrypted key as a Fernet token (base64 string).
+        pin (str): The PIN used to derive the Fernet key.
 
     Returns:
         str: The decrypted key.
     """
-    encrypted = base64.b64decode(encrypted_b64)
-    pin_bytes = pin.encode('utf-8')
-    repeated_pin = (pin_bytes * (len(encrypted) // len(pin_bytes) + 1))[:len(encrypted)]
-    decrypted = bytes(a ^ b for a, b in zip(encrypted, repeated_pin))
+    fernet_key = _pin_to_fernet_key(pin)
+    fernet = Fernet(fernet_key)
+    decrypted = fernet.decrypt(encrypted_b64.encode('utf-8'))
     return decrypted.decode('utf-8')

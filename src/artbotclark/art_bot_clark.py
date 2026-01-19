@@ -1,145 +1,21 @@
-from app_data_utils import save_app_data, load_app_data, get_user_data_dir
-from key_encryption import encrypt_key_pin, decrypt_key_pin
-from PyQt5.QtWidgets import QApplication, QMainWindow, QAction, QMenu, QPushButton, QVBoxLayout, QWidget, QDialog, QLabel, QLineEdit, QMessageBox, QTextEdit, QListWidget, QComboBox, QFileDialog, QSpinBox, QHBoxLayout, QScrollArea
+
+from PyQt5.QtWidgets import QApplication, QMainWindow, QAction, QPushButton, QVBoxLayout, QWidget, QDialog, QLabel, QTextEdit, QComboBox, QFileDialog, QSpinBox, QHBoxLayout, QScrollArea, QLineEdit, QGroupBox, QSizePolicy
 from PyQt5.QtGui import QPixmap
 from PyQt5.QtCore import Qt
 import sys
 import base64
 import os
-from openai import OpenAI
 
+from openai import OpenAI, BadRequestError, OpenAIError
 
+from utils.app_data_utils import save_app_data, load_app_data, get_user_data_dir
+from utils.key_encryption import encrypt_key_pin, decrypt_key_pin
 
-class SelectProfileDialog(QDialog):
-    def __init__(self, profiles, parent=None):
-        super().__init__(parent)
-        self.profiles = profiles
-        self.selected_profile = None
-        self.initUI()
-
-    def initUI(self):
-        self.setWindowTitle('Select Profile')
-        
-        layout = QVBoxLayout()
-        
-        self.list_widget = QListWidget()
-        for p in self.profiles:
-            self.list_widget.addItem(p)
-        
-        self.select_button = QPushButton('Select')
-        self.select_button.clicked.connect(self.select_profile)
-        
-        layout.addWidget(self.list_widget)
-        layout.addWidget(self.select_button)
-        
-        self.setLayout(layout)
-
-    def select_profile(self):
-        current = self.list_widget.currentItem()
-        if current:
-            self.selected_profile = current.text()
-            self.accept()
-        else:
-            QMessageBox.warning(self, 'Error', 'Please select a profile.')
-
-
-
-class PinDialog(QDialog):
-    def __init__(self):
-        super().__init__()
-        self.pin = None
-        self.initUI()
-
-    def initUI(self):
-        self.setWindowTitle('Enter PIN')
-        
-        layout = QVBoxLayout()
-        
-        self.pin_label = QLabel('Enter PIN:')
-        self.pin_input = QLineEdit()
-        self.pin_input.setEchoMode(QLineEdit.Password)
-        
-        self.ok_button = QPushButton('OK')
-        self.ok_button.clicked.connect(self.accept_pin)
-        
-        layout.addWidget(self.pin_label)
-        layout.addWidget(self.pin_input)
-        layout.addWidget(self.ok_button)
-        
-        self.setLayout(layout)
-
-    def accept_pin(self):
-        pin = self.pin_input.text().strip()
-        if not pin:
-            QMessageBox.warning(self, 'Error', 'Please enter a PIN.')
-            return
-        self.pin = pin
-        self.accept()
-
-
-
-class AddProfileDialog(QDialog):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.main_window = parent
-        self.initUI()
-
-    def initUI(self):
-        self.setWindowTitle('Add OpenAI Key Profile')
-        
-        layout = QVBoxLayout()
-        
-        self.name_label = QLabel('Profile Name:')
-        self.name_input = QLineEdit()
-        
-        self.key_label = QLabel('OpenAI Key:')
-        self.key_input = QLineEdit()
-        self.key_input.setEchoMode(QLineEdit.Password)
-        
-        self.save_button = QPushButton('Save Profile')
-        self.save_button.clicked.connect(self.save_profile)
-        
-        layout.addWidget(self.name_label)
-        layout.addWidget(self.name_input)
-        layout.addWidget(self.key_label)
-        layout.addWidget(self.key_input)
-        layout.addWidget(self.save_button)
-        
-        self.setLayout(layout)
-
-    def save_profile(self):
-        name = self.name_input.text().strip()
-        key = self.key_input.text().strip()
-        
-        if not name or not key:
-            QMessageBox.warning(self, 'Error', 'Please fill in all fields.')
-            return
-        
-        # Open PIN dialog
-        pin_dialog = PinDialog()
-        if pin_dialog.exec_() == QDialog.Accepted:
-            pin = pin_dialog.pin
-            
-            # Encrypt the key with PIN
-            encrypted_b64 = encrypt_key_pin(key, pin)
-            
-            # Create profile dict
-            profile = {
-                'name': name,
-                'encrypted_key': encrypted_b64,
-            }
-            
-            # Save to JSON file
-            filename = f'{name}.json'
-            save_app_data(profile, 'json', filename)
-            
-            self.main_window.log_message(f'Profile "{name}" saved successfully.')
-            
-            # Clear fields
-            self.name_input.clear()
-            self.key_input.clear()
-        else:
-            self.main_window.log_message('Profile saving cancelled.')
+from dialogs.select_profile_dialog import SelectProfileDialog
+from dialogs.pin_dialog import PinDialog
+from dialogs.add_profile_dialog import AddProfileDialog
+from dialogs.clickable_image_label import ClickableImageLabel
+from dialogs.image_viewer_dialog import ImageViewerDialog
 
 
 class MainWindow(QMainWindow):
@@ -149,6 +25,7 @@ class MainWindow(QMainWindow):
         self.decrypted_key = None
         self.selected_image_path = None
         self.initUI()
+        self.load_default_image()
         self.load_last_profile()
 
     def initUI(self):
@@ -157,19 +34,20 @@ class MainWindow(QMainWindow):
         
         # Central widget
         central_widget = QWidget()
-        layout = QVBoxLayout()
+        main_layout = QVBoxLayout()
         
         # Mode selector
         self.mode_label = QLabel('Mode:')
         self.mode_selector = QComboBox()
-        self.mode_selector.addItems(['Image Generation', 'Image Variation', 'Image Editing'])
+        self.mode_selector.addItems(['Image Variation', 'Image Editing'])
         self.mode_selector.currentTextChanged.connect(self.update_ui_for_mode)
         
         # Existing elements
         self.current_profile_label = QLabel("Current Profile: None")
         self.text_box = QTextEdit()
         self.text_box.setReadOnly(True)
-        
+        self.text_box.setMaximumHeight(60)  # ~3 lines tall, still scrollable
+
         # New elements
         self.prompt_label = QLabel('Prompt:')
         self.prompt_text = QTextEdit()
@@ -178,8 +56,13 @@ class MainWindow(QMainWindow):
         self.select_image_button = QPushButton('Select Image')
         self.select_image_button.clicked.connect(self.select_image)
         self.image_preview = QLabel()
-        self.image_preview.setFixedSize(200, 200)
+        self.image_preview.setMinimumSize(150, 150)
+        self.image_preview.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.image_preview.setStyleSheet("border: 1px solid black;")
+        self.image_path_display = QLineEdit()
+        self.image_path_display.setReadOnly(True)
+        self.image_path_display.setPlaceholderText('No image selected')
+        self.image_path_display.setMinimumWidth(260)
         
         self.model_label = QLabel('AI Model:')
         self.model_selector = QComboBox()
@@ -213,33 +96,53 @@ class MainWindow(QMainWindow):
         self.generated_images_layout = QVBoxLayout(self.scroll_widget)
         self.scroll_area.setWidget(self.scroll_widget)
         self.scroll_area.setWidgetResizable(True)
-        self.scroll_area.setMaximumHeight(400)  # Limit height
 
-        # Add to layout
-        layout.addWidget(self.mode_label)
-        layout.addWidget(self.mode_selector)
-        layout.addWidget(self.current_profile_label)
-        layout.addWidget(self.prompt_label)
-        layout.addWidget(self.prompt_text)
-        layout.addWidget(self.select_image_button)
-        layout.addWidget(self.image_preview)
-        layout.addWidget(self.model_label)
-        layout.addWidget(self.model_selector)
-        layout.addWidget(self.size_label)
-        layout.addLayout(size_layout)
-        layout.addWidget(self.num_images_label)
-        layout.addWidget(self.num_images_input)
-        layout.addWidget(self.send_button)
-        layout.addWidget(self.generated_images_label)
-        layout.addWidget(self.scroll_area)
-        layout.addWidget(self.text_box)
-        
-        central_widget.setLayout(layout)
+        # Prompt group (left)
+        prompt_group = QGroupBox('Prompt')
+        prompt_layout = QVBoxLayout()
+        prompt_layout.setSpacing(6)
+        prompt_layout.setContentsMargins(8, 8, 8, 8)
+        prompt_layout.addWidget(self.mode_label, 0)
+        prompt_layout.addWidget(self.mode_selector, 0)
+        prompt_layout.addWidget(self.current_profile_label, 0)
+        prompt_layout.addWidget(self.prompt_label, 0)
+        prompt_layout.addWidget(self.prompt_text, 0)
+        prompt_layout.addWidget(self.select_image_button, 0)
+        prompt_layout.addWidget(self.image_preview, 1)
+        prompt_layout.addWidget(self.image_path_display, 0)
+        prompt_layout.addWidget(self.model_label, 0)
+        prompt_layout.addWidget(self.model_selector, 0)
+        prompt_layout.addWidget(self.size_label, 0)
+        prompt_layout.addLayout(size_layout, 0)
+        prompt_layout.addWidget(self.num_images_label, 0)
+        prompt_layout.addWidget(self.num_images_input, 0)
+        prompt_layout.addWidget(self.send_button, 0)
+        prompt_group.setLayout(prompt_layout)
+
+        # Generated images group (right)
+        images_group = QGroupBox('Generated Images')
+        images_layout = QVBoxLayout()
+        images_layout.addWidget(self.generated_images_label)
+        images_layout.addWidget(self.scroll_area)
+        self.save_all_button = QPushButton('Save All Images')
+        self.save_all_button.clicked.connect(self.save_all_images)
+        images_layout.addWidget(self.save_all_button)
+        images_group.setLayout(images_layout)
+
+        top_row = QHBoxLayout()
+        top_row.setSpacing(10)
+        top_row.addWidget(prompt_group, 0)
+        top_row.addWidget(images_group, 1)
+
+        main_layout.addLayout(top_row)
+        main_layout.addWidget(self.text_box)
+
+        central_widget.setLayout(main_layout)
         self.setCentralWidget(central_widget)
         
         # Menu bar
         menubar = self.menuBar()
-        actions_menu = menubar.addMenu('Actions')
+        actions_menu = menubar.addMenu('Profile')
         
         add_profile_action = QAction('Add Profile', self)
         add_profile_action.triggered.connect(self.open_add_profile)
@@ -258,18 +161,23 @@ class MainWindow(QMainWindow):
 
     def update_ui_for_mode(self):
         mode = self.mode_selector.currentText()
-        if mode == 'Image Generation':
-            self.prompt_text.setEnabled(True)
-            self.select_image_button.setEnabled(False)
-            self.image_preview.setEnabled(False)
-        elif mode == 'Image Variation':
+        if mode == 'Image Variation':
             self.prompt_text.setEnabled(False)
             self.select_image_button.setEnabled(True)
             self.image_preview.setEnabled(True)
+            # Enforce model requirement for Image Variation
+            self.model_selector.clear()
+            self.model_selector.addItems(['dall-e-2'])
+            self.model_selector.setCurrentIndex(0)
+            self.model_selector.setEnabled(False)
         elif mode == 'Image Editing':
             self.prompt_text.setEnabled(True)
             self.select_image_button.setEnabled(True)
             self.image_preview.setEnabled(True)
+            # Restrict to Image Editing models
+            self.model_selector.clear()
+            self.model_selector.addItems(['gpt-image-1', 'gpt-image-1-mini', 'gpt-image-1.5', 'dall-e-2'])
+            self.model_selector.setEnabled(True)
 
     def load_last_profile(self):
         try:
@@ -280,7 +188,7 @@ class MainWindow(QMainWindow):
                 profile_data = load_app_data('json', f'{profile_name}.json')
                 encrypted = profile_data['encrypted_key']
                 # Prompt for PIN
-                pin_dialog = PinDialog()
+                pin_dialog = PinDialog(profile_name)
                 if pin_dialog.exec_() == QDialog.Accepted:
                     pin = pin_dialog.pin
                     try:
@@ -299,6 +207,127 @@ class MainWindow(QMainWindow):
         except:
             self.current_profile = None
             self.decrypted_key = None
+
+    def validate_image_variation_rules(self, image_path: str, model: str) -> bool:
+        # Enforce model is 'dall-e-2'
+        if model != 'dall-e-2':
+            self.log_message("Image Variation requires model 'dall-e-2'. Setting model accordingly.")
+            idx = self.model_selector.findText('dall-e-2')
+            if idx != -1:
+                self.model_selector.setCurrentIndex(idx)
+            model = 'dall-e-2'
+
+        # Must be PNG format
+        _, ext = os.path.splitext(image_path.lower())
+        if ext != '.png':
+            self.log_message("Image Variation requires a PNG image.")
+            return False
+
+        # Must be under 4MB
+        try:
+            size_bytes = os.path.getsize(image_path)
+        except Exception:
+            self.log_message("Unable to read image file size.")
+            return False
+        if size_bytes > 4 * 1024 * 1024:
+            self.log_message("Image Variation requires image under 4MB.")
+            return False
+
+        # Must be square
+        pixmap = QPixmap(image_path)
+        if pixmap.isNull():
+            self.log_message("Failed to load image for validation.")
+            return False
+        sz = pixmap.size()
+        if sz.width() != sz.height():
+            self.log_message("Image Variation requires a square image (width==height).")
+            return False
+
+        # Optionally ensure size inputs match image dims
+        self.width_input.setValue(sz.width())
+        self.height_input.setValue(sz.height())
+        return True
+
+    def validate_image_editing_rules(self, image_path: str, model: str) -> bool:
+        # If model is dall-e-2, apply same rules as variation
+        if model == 'dall-e-2':
+            return self.validate_image_variation_rules(image_path, model)
+        
+        # For gpt-image models: PNG, JPG, WEBP only, under 50 MB
+        _, ext = os.path.splitext(image_path.lower())
+        if ext not in ['.png', '.jpg', '.jpeg', '.webp']:
+            self.log_message("Image Editing requires a PNG, JPG, or WEBP image.")
+            return False
+
+        # Must be under 50MB
+        try:
+            size_bytes = os.path.getsize(image_path)
+        except Exception:
+            self.log_message("Unable to read image file size.")
+            return False
+        if size_bytes > 50 * 1024 * 1024:
+            self.log_message("Image Editing requires image under 50MB.")
+            return False
+
+        # Sync size inputs with actual image
+        pixmap = QPixmap(image_path)
+        if not pixmap.isNull():
+            sz = pixmap.size()
+            self.width_input.setValue(sz.width())
+            self.height_input.setValue(sz.height())
+        
+        return True
+
+    def load_default_image(self):
+        # Load banana_clark_square.png as the default image
+        default_image_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), '..', 'resources', 'banana_clark_square.png')
+        if os.path.exists(default_image_path):
+            self.selected_image_path = default_image_path
+            pixmap = QPixmap(default_image_path)
+            target_size = self.image_preview.size()
+            if target_size.width() == 0 or target_size.height() == 0:
+                target_size = self.image_preview.minimumSize()
+            self.image_preview.setPixmap(pixmap.scaled(target_size, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            self.image_path_display.setText(default_image_path)
+            # Update size inputs to image size
+            size = pixmap.size()
+            self.width_input.setValue(size.width())
+            self.height_input.setValue(size.height())
+            self.log_message(f"Default image loaded: {default_image_path}, Size: {size.width()}x{size.height()}")
+        else:
+            self.image_path_display.clear()
+            self.log_message("Default image not found.")
+
+    def open_image_viewer(self, label: 'ClickableImageLabel'):
+        dlg = ImageViewerDialog(label.original_pixmap, self)
+        dlg.exec_()
+
+    def rescale_generated_images(self):
+        # Rescale all generated image labels to the current viewport width
+        target_w = self.scroll_area.viewport().width()
+        if target_w <= 0:
+            target_w = 400
+        for i in range(self.generated_images_layout.count()):
+            w = self.generated_images_layout.itemAt(i).widget()
+            if isinstance(w, ClickableImageLabel) and w.original_pixmap:
+                w.setPixmap(w.original_pixmap.scaled(target_w, target_w, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.rescale_generated_images()
+
+    def save_all_images(self):
+        directory = QFileDialog.getExistingDirectory(self, 'Select Directory to Save Images')
+        if not directory:
+            return
+        count = 0
+        for i in range(self.generated_images_layout.count()):
+            w = self.generated_images_layout.itemAt(i).widget()
+            if isinstance(w, ClickableImageLabel) and w.original_pixmap:
+                count += 1
+                path = os.path.join(directory, f'generated_{count:03d}.png')
+                w.original_pixmap.save(path)
+        self.log_message(f"Saved {count} images to {directory}")
 
     def log_message(self, msg):
         self.text_box.append(msg)
@@ -333,7 +362,7 @@ class MainWindow(QMainWindow):
             try:
                 data = load_app_data('json', f'{selected_profile}.json')
                 encrypted = data['encrypted_key']
-                pin_dialog = PinDialog()
+                pin_dialog = PinDialog(selected_profile)
                 if pin_dialog.exec_() == QDialog.Accepted:
                     pin = pin_dialog.pin
                     try:
@@ -348,7 +377,10 @@ class MainWindow(QMainWindow):
                     except:
                         self.log_message("Incorrect PIN.")
                 else:
-                    self.log_message("PIN entry cancelled.")
+                    self.log_message("PIN entry cancelled. No profile loaded.")
+                    self.current_profile = None
+                    self.current_profile_label.setText("Current Profile: None")
+                    self.decrypted_key = None
             except:
                 self.log_message("Error loading profile.")
 
@@ -361,30 +393,20 @@ class MainWindow(QMainWindow):
         if dialog.exec_() == QDialog.Accepted:
             selected_profile = dialog.selected_profile
             try:
-                data = load_app_data('json', f'{selected_profile}.json')
-                encrypted = data['encrypted_key']
-                pin_dialog = PinDialog()
-                if pin_dialog.exec_() == QDialog.Accepted:
-                    pin = pin_dialog.pin
+                data_dir = get_user_data_dir()
+                filepath = os.path.join(data_dir, f'{selected_profile}.json')
+                if os.path.exists(filepath):
+                    os.remove(filepath)
+                if selected_profile == self.current_profile:
+                    self.current_profile = None
+                    self.current_profile_label.setText("Current Profile: None")
+                    self.decrypted_key = None
+                    # Remove last_profile reference if it was this one
                     try:
-                        decrypt_key_pin(encrypted, pin)  # Check PIN
-                        data_dir = get_user_data_dir()
-                        filepath = os.path.join(data_dir, f'{selected_profile}.json')
-                        os.remove(filepath)
-                        if selected_profile == self.current_profile:
-                            self.current_profile = None
-                            self.current_profile_label.setText("Current Profile: None")
-                            self.decrypted_key = None
-                            # Optionally remove last_profile if it was this one
-                            try:
-                                os.remove(os.path.join(data_dir, 'last_profile.json'))
-                            except:
-                                pass
-                        self.log_message(f"Profile '{selected_profile}' removed.")
+                        os.remove(os.path.join(data_dir, 'last_profile.json'))
                     except:
-                        self.log_message("Incorrect PIN.")
-                else:
-                    self.log_message("PIN entry cancelled.")
+                        pass
+                self.log_message(f"Profile '{selected_profile}' removed.")
             except:
                 self.log_message("Error loading profile.")
 
@@ -393,15 +415,22 @@ class MainWindow(QMainWindow):
         if file_path:
             self.selected_image_path = file_path
             pixmap = QPixmap(file_path)
-            self.image_preview.setPixmap(pixmap.scaled(200, 200, Qt.KeepAspectRatio))
+            target_size = self.image_preview.size()
+            if target_size.width() == 0 or target_size.height() == 0:
+                target_size = self.image_preview.minimumSize()
+            self.image_preview.setPixmap(pixmap.scaled(target_size, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            self.image_path_display.setText(file_path)
             # Update size inputs to image size
             size = pixmap.size()
             self.width_input.setValue(size.width())
             self.height_input.setValue(size.height())
             self.log_message(f"Image selected: {file_path}, Size: {size.width()}x{size.height()}")
+            # If we already have generated images, rescale them to new viewport width
+            self.rescale_generated_images()
         else:
             self.selected_image_path = None
             self.image_preview.clear()
+            self.image_path_display.clear()
             self.log_message("Image selection cancelled.")
 
     def send_prompt(self):
@@ -411,74 +440,73 @@ class MainWindow(QMainWindow):
         
         client = OpenAI(api_key=self.decrypted_key)
 
+        mode = self.mode_selector.currentText()
         prompt = self.prompt_text.toPlainText().strip()
         model = self.model_selector.currentText()
         image = self.selected_image_path
         width = self.width_input.value()
         height = self.height_input.value()
         num_images = self.num_images_input.value()
-        if not prompt:
+        size = f"{width}x{height}"
+
+        if not prompt and mode != 'Image Variation':
             self.log_message("Please enter a prompt.")
             return
-        # Placeholder for API call
-        size = f"{width}x{height}"
+        
         self.log_message(f"Sending prompt: {prompt}, Model: {model}, Image: {image}, Size: {size}, Num Images: {num_images}")
 
-        if self.mode_selector.currentText() == 'Image Generation':
-            resp = client.images.generate(
-                model=model,
-                prompt=prompt,
-                n=num_images,
-                size=size
-            )
-
-            if len(resp.data) == 0:
-                self.log_message("No images generated.")
-                return
-
-            urls = [img.url for img in resp.data]
-            self.display_generated_images(urls)
-
-        elif self.mode_selector.currentText() == 'Image Variation':
-            if not image:
-                self.log_message("Please select an image for variation.")
-                return
-            with open(image, "rb") as f:
-                resp = client.images.create_variation(
-                    model=model,
-                    image=f,
-                    n=num_images,
-                    size=size
-                )
-
-                if len(resp.data) == 0:
-                    self.log_message("No images generated.")
+        try:
+            if self.mode_selector.currentText() == 'Image Variation':
+                if not image:
+                    self.log_message("Please select an image for variation.")
                     return
+                # Validate rules for Image Variation
+                if not self.validate_image_variation_rules(image, model):
+                    return
+                with open(image, "rb") as f:
+                    resp = client.images.create_variation(
+                        image=f,
+                        n=num_images,
+                        size=size
+                    )
 
-                urls = [img.url for img in resp.data]
-                self.display_generated_images(urls)
+                    if len(resp.data) == 0:
+                        self.log_message("No images generated.")
+                        return
 
-        elif self.mode_selector.currentText() == 'Image Editing':
-            if not image:
-                self.log_message("Please select an image for editing.")
-                return
+                    urls = [img.url for img in resp.data]
+                    self.display_generated_images(urls)
+
+            elif self.mode_selector.currentText() == 'Image Editing':
+                if not image:
+                    self.log_message("Please select an image for editing.")
+                    return
+                
+                # Validate rules for Image Editing
+                if not self.validate_image_editing_rules(image, model):
+                    return
+                
+                with open(image, "rb") as f:
+                    resp = client.images.edit(
+                        model=model,
+                        image=f,
+                        prompt=prompt,
+                        n=num_images,
+                        size=size
+                    )
+
+                    if len(resp.data) == 0:
+                        self.log_message("No images generated.")
+                        return
+
+                    urls = [img.url for img in resp.data]
+                    self.display_generated_images(urls)
+
+        except BadRequestError as e:
+            self.log_message(f"Bad request error: {e}")
             
-            with open(image, "rb") as f:
-                resp = client.images.create_edit(
-                    model=model,
-                    image=f,
-                    prompt=prompt,
-                    n=num_images,
-                    size=size
-                )
-
-                if len(resp.data) == 0:
-                    self.log_message("No images generated.")
-                    return
-
-                urls = [img.url for img in resp.data]
-                self.display_generated_images(urls)
-        
+        except OpenAIError as e:
+            self.log_message(f"OpenAI error: {e}")
 
     def display_generated_images(self, urls):
         # Clear previous images
@@ -493,8 +521,14 @@ class MainWindow(QMainWindow):
                     data = response.read()
                 pixmap = QPixmap()
                 pixmap.loadFromData(data)
-                label = QLabel()
-                label.setPixmap(pixmap.scaled(200, 200, Qt.KeepAspectRatio))
+                label = ClickableImageLabel()
+                label.main_window = self
+                label.set_original_pixmap(pixmap)
+                # Scale to viewport width while preserving aspect ratio
+                target_w = self.scroll_area.viewport().width()
+                if target_w <= 0:
+                    target_w = 400
+                label.setPixmap(pixmap.scaled(target_w, target_w, Qt.KeepAspectRatio, Qt.SmoothTransformation))
                 self.generated_images_layout.addWidget(label)
                 self.log_message(f"Displayed image from {url}")
             except Exception as e:
